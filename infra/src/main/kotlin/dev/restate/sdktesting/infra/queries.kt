@@ -227,3 +227,28 @@ suspend fun getVQueueEntry(adminURI: URI, invocationId: String): SysVQueueEntry?
   assertThat(queryResult.rows).size().isLessThanOrEqualTo(1)
   return queryResult.rows.firstOrNull()
 }
+
+@Serializable data class LastAwaitingOnQueryResult(val rows: List<LastAwaitingOnRow> = emptyList())
+
+@Serializable
+data class LastAwaitingOnRow(
+    @SerialName("last_awaiting_on_future_json") val lastAwaitingOnFutureJson: String? = null
+)
+
+/**
+ * Returns the `last_awaiting_on_future_json` of the given invocation from sys_invocation: the
+ * future the SDK last reported awaiting on (AwaitingOn message), or null if it didn't report any
+ * yet in the current attempt.
+ */
+suspend fun getLastAwaitingOnFuture(adminURI: URI, invocationId: String): String? {
+  val body =
+      queryAdmin(
+          adminURI,
+          "SELECT last_awaiting_on_future_json FROM sys_invocation WHERE id = '$invocationId'",
+      )
+  return queryJson
+      .decodeFromString<LastAwaitingOnQueryResult>(body)
+      .rows
+      .firstOrNull()
+      ?.lastAwaitingOnFutureJson
+}

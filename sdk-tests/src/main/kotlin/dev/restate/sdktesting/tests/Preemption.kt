@@ -95,6 +95,14 @@ class Preemption {
                 .send()
         val holderId = holder.invocationId()
 
+        // Send the echo only once the runtime got the holder's AwaitingOn, otherwise the echo can
+        // start blocking on the slot before the holder is idle (see the class KDoc).
+        await withAlias
+            "holder to report it's awaiting" untilAsserted
+            {
+              assertThat(getLastAwaitingOnFuture(adminURI, holderId)).isNotNull()
+            }
+
         // Can only run if the holder gets preempted: the inactivity timeout is 1h.
         assertThat(
                 ingressClient
