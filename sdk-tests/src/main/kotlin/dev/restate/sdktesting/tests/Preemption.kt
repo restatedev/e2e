@@ -27,7 +27,6 @@ import kotlinx.serialization.json.Json
 import org.assertj.core.api.Assertions.assertThat
 import org.awaitility.kotlin.await
 import org.awaitility.kotlin.withAlias
-import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
@@ -41,11 +40,9 @@ import org.junit.jupiter.api.extension.RegisterExtension
  * The node is configured with a concurrency limit of 1 and an inactivity timeout of 1 hour, so
  * without preemption the waiting invocation can never run within the test timeout.
  *
- * Note on the runtime behavior these tests are built around: a blocked queue asks for an eager
- * suspension only once, when it starts blocking. If at that moment the slot holder is not (yet)
- * marked idle, the waiter stays blocked until the inactivity timeout. The tests therefore make sure
- * the waiter starts blocking only after the holder reported it is idle, or rely on the holder never
- * being idle.
+ * The waiter can start blocking before or after the slot holder reports it is idle. The runtime
+ * remembers that a blocked queue needs a suspension, and suspends the holder as soon as it is idle
+ * (restatedev/restate#6152). The tests cover both orders, and a holder that is never idle.
  *
  * Single-node and single-partition only: the concurrency limit is per node, and eager suspension
  * only preempts invocations of the partition whose queue is blocked.
@@ -95,8 +92,9 @@ class Preemption {
                 .send()
         val holderId = holder.invocationId()
 
-        // Send the echo only once the runtime got the holder's AwaitingOn, otherwise the echo can
-        // start blocking on the slot before the holder is idle (see the class KDoc).
+        // Send the echo only once the runtime got the holder's AwaitingOn, so the holder is already
+        // idle when the echo starts blocking on the slot. preemptWhileAwaiting covers the other
+        // order.
         await withAlias
             "holder to report it's awaiting" untilAsserted
             {
@@ -133,11 +131,11 @@ class Preemption {
    * the callee never runs, and the caller never completes (deadlock until the 1h inactivity
    * timeout).
    *
-   * Disabled because of a race in the runtime: a blocked queue asks for an eager suspension only
-   * once, when it starts blocking. The callee is journaled and starts blocking on the slot before
-   * the caller's AwaitingOn reaches the invoker, so nothing is marked idle at that moment, and when
-   * the AwaitingOn arrives a few ms later nothing asks again. Trace of a failing run with the TS
-   * SDK (SDK = shared core, RT = runtime, times in ms):
+   * The callee is journaled and can start blocking on the slot before the caller's AwaitingOn
+   * reaches the invoker, so nothing is marked idle at that moment. The runtime has to suspend the
+   * caller when its AwaitingOn arrives a few ms later. Runtimes before restatedev/restate#6152
+   * asked for an eager suspension only once, when the callee started blocking, and the caller then
+   * hung. Trace of such a run with the TS SDK (SDK = shared core, RT = runtime, times in ms):
    * ```
    * RT   .1170  Proxy/call  inbox -> running, invoker opens stream to deployment
    * SDK  .1350  sys_call(TestUtilsService/echo)  -> CallHandle{ inv_id: 17, result: 18 }
@@ -151,11 +149,7 @@ class Preemption {
    * SDK  .1430  take_output ==> AwaitingOn{ same as #1 }                         (#2)
    *       ...   nothing until the test timeout
    * ```
-   *
-   * The SDK behaves correctly. Re-enable once the runtime re-requests the eager suspension when an
-   * invocation becomes idle while a queue is blocked on its slot.
    */
-  @Disabled("Race in the runtime eager suspension, see KDoc")
   @Test
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
   @DisplayName("An invocation awaiting a call is preempted to free the slot for the callee")

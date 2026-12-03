@@ -20,26 +20,17 @@ import dev.restate.sdktesting.infra.*
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.extension.RegisterExtension
 
 /**
- * Copy of the disabled `Preemption.preemptWhileAwaiting` sdk-test, to try out the eager suspension
- * race (see the KDoc there for the trace).
+ * Copy of the `Preemption.preemptWhileAwaiting` sdk-test (see the KDoc there for the trace of the
+ * race it covers), so the e2e suite checks it as well.
  *
  * [Caller] holds the only invoker slot and awaits a call to [Callee]. The callee can only run if
  * the runtime preempts the caller; the inactivity timeout is 1h, so otherwise the test times out.
- *
- * To try it, remove `@Disabled`, then run:
- * ```
- * ./gradlew :e2e-tests:run --args='run --test-suite=default --test-name=PreemptionTest'
- * ```
- *
- * Note: the Java SDK used here doesn't send AwaitingOn yet, so with it the test always hangs,
- * independently of the race.
  */
 class PreemptionTest {
 
@@ -69,9 +60,6 @@ class PreemptionTest {
     }
   }
 
-  @Disabled(
-      "Race in the runtime eager suspension, see Preemption.preemptWhileAwaiting in sdk-tests"
-  )
   @Test
   @Timeout(value = 60, unit = TimeUnit.SECONDS)
   @DisplayName("An invocation awaiting a call is preempted to free the slot for the callee")
