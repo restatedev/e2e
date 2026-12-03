@@ -16,6 +16,7 @@ import dev.restate.sdktesting.tests.Ingress
 import dev.restate.sdktesting.tests.KillInvocation
 import dev.restate.sdktesting.tests.KillRuntime
 import dev.restate.sdktesting.tests.NonDeterminismErrors
+import dev.restate.sdktesting.tests.Preemption
 import dev.restate.sdktesting.tests.ProxyRequestSigning
 import dev.restate.sdktesting.tests.RunFlush
 import dev.restate.sdktesting.tests.RunRetry
@@ -46,6 +47,7 @@ object TestSuites : SuiteProvider {
               clazz<Ingress>(),
               clazz<KillInvocation>(),
               clazz<KillRuntime>(),
+              clazz<Preemption>(),
               clazz<ProxyRequestSigning>(),
               clazz<RunRetry>(),
               clazz<ServiceToServiceCommunication>(),

@@ -201,3 +201,54 @@ suspend fun getAllInvocations(adminURI: URI, filter: String? = null): List<SysIn
       }
   return queryJson.decodeFromString<InvocationQueryResult>(queryAdmin(adminURI, query)).rows
 }
+
+/** Data classes for sys_vqueues query result */
+@Serializable data class VQueueEntryQueryResult(val rows: List<SysVQueueEntry> = emptyList())
+
+@Serializable
+data class SysVQueueEntry(
+    @SerialName("entry_id") val entryId: String,
+    val stage: String,
+    @SerialName("num_attempts") val numAttempts: Long,
+    @SerialName("num_suspensions") val numSuspensions: Long,
+)
+
+/**
+ * Queries the sys_vqueues table for the entry of the given invocation ID. Returns null if the entry
+ * is not there (yet). Requires vqueues to be enabled.
+ */
+suspend fun getVQueueEntry(adminURI: URI, invocationId: String): SysVQueueEntry? {
+  val body =
+      queryAdmin(
+          adminURI,
+          "SELECT entry_id, stage, num_attempts, num_suspensions FROM sys_vqueues WHERE entry_id = '$invocationId'",
+      )
+  val queryResult = queryJson.decodeFromString<VQueueEntryQueryResult>(body)
+  assertThat(queryResult.rows).size().isLessThanOrEqualTo(1)
+  return queryResult.rows.firstOrNull()
+}
+
+@Serializable data class LastAwaitingOnQueryResult(val rows: List<LastAwaitingOnRow> = emptyList())
+
+@Serializable
+data class LastAwaitingOnRow(
+    @SerialName("last_awaiting_on_future_json") val lastAwaitingOnFutureJson: String? = null
+)
+
+/**
+ * Returns the `last_awaiting_on_future_json` of the given invocation from sys_invocation: the
+ * future the SDK last reported awaiting on (AwaitingOn message), or null if it didn't report any
+ * yet in the current attempt.
+ */
+suspend fun getLastAwaitingOnFuture(adminURI: URI, invocationId: String): String? {
+  val body =
+      queryAdmin(
+          adminURI,
+          "SELECT last_awaiting_on_future_json FROM sys_invocation WHERE id = '$invocationId'",
+      )
+  return queryJson
+      .decodeFromString<LastAwaitingOnQueryResult>(body)
+      .rows
+      .firstOrNull()
+      ?.lastAwaitingOnFutureJson
+}
