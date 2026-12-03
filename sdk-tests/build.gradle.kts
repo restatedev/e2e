@@ -59,6 +59,7 @@ application { mainClass = "dev.restate.sdktesting.MainKt" }
 
 tasks.shadowJar {
   archiveClassifier = ""
+  isZip64 = true
   mergeServiceFiles()
 }
 
