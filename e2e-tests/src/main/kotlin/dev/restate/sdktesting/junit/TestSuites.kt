@@ -20,6 +20,7 @@ import dev.restate.sdktesting.tests.KafkaTest
 import dev.restate.sdktesting.tests.OpenAPITest
 import dev.restate.sdktesting.tests.PauseResumeChangingDeploymentTest
 import dev.restate.sdktesting.tests.PauseResumeTest
+import dev.restate.sdktesting.tests.PreemptionTest
 import dev.restate.sdktesting.tests.RestartAsNewInvocationTest
 import dev.restate.sdktesting.tests.ScopeIsolationTest
 import dev.restate.sdktesting.tests.StatePatchingTest
@@ -45,6 +46,7 @@ object TestSuites : SuiteProvider {
               clazz<OpenAPITest>(),
               clazz<PauseResumeChangingDeploymentTest>(),
               clazz<PauseResumeTest>(),
+              clazz<PreemptionTest>(),
               clazz<RestartAsNewInvocationTest>(),
               clazz<ScopeIsolationTest>(),
               clazz<StatePatchingTest>(),
