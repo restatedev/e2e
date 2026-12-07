@@ -35,6 +35,9 @@ MC4CAQAwBQYDK2VwBCIEIHsQRVQ+AZX9/Yy1b0Zw+OA+bb7xDxGsAd5kB45jZhoc
     @RegisterExtension
     val deployerExt: RestateDeployerExtension = RestateDeployerExtension {
       withCopyToContainer("/a.pem", PRIVATE_KEY)
+      withEnv("RESTATE_WORKER__INVOKER__REQUEST_IDENTITY_PRIVATE_KEY_PEM_FILE", "/a.pem")
+      // TODO: remove once no SDK pins a runtime older than v1.7.0, which only reads the
+      //  deprecated root-level key (dropped in restatedev/restate#6183).
       withEnv("RESTATE_REQUEST_IDENTITY_PRIVATE_KEY_PEM_FILE", "/a.pem")
       withServiceSpec(
           ServiceSpec.builder("service-with-request-signing")
