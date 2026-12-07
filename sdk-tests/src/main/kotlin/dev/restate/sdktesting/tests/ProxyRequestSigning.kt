@@ -35,7 +35,7 @@ MC4CAQAwBQYDK2VwBCIEIHsQRVQ+AZX9/Yy1b0Zw+OA+bb7xDxGsAd5kB45jZhoc
     @RegisterExtension
     val deployerExt: RestateDeployerExtension = RestateDeployerExtension {
       withCopyToContainer("/a.pem", PRIVATE_KEY)
-      withEnv("RESTATE_REQUEST_IDENTITY_PRIVATE_KEY_PEM_FILE", "/a.pem")
+      withEnv("RESTATE_WORKER__INVOKER__REQUEST_IDENTITY_PRIVATE_KEY_PEM_FILE", "/a.pem")
       withServiceSpec(
           ServiceSpec.builder("service-with-request-signing")
               .withServices(Counter::class)
