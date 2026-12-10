@@ -132,28 +132,34 @@ class Signals {
           assertThat(interpreterClient.request { hasAwakeable("awk") }.call().response).isTrue()
         }
 
-    // Deliver the same signal twice while the handler is still blocked on the awakeable
+    // Signal delivery is asynchronous: wait for the notifications to be in the journal.
+    suspend fun awaitSignalsInJournal(count: Int) =
+        await withAlias
+            "$count signal notification(s) in the journal" untilAsserted
+            {
+              assertThat(
+                      getJournal(adminURI, invocationId).rows.filter {
+                        it.entryType == "Notification: Signal"
+                      }
+                  )
+                  .hasSize(count)
+            }
+
+    // Deliver the same signal twice while the handler is still blocked on the awakeable.
+    // Each resolveSignal is a separate invocation, which can run on another partition than the
+    // receiver, and Restate doesn't order deliveries from different senders. So wait for the first
+    // delivery to be in the journal before sending the second one.
     utilsClient
         .request { resolveSignal(ResolveSignalRequest(invocationId, "mysignal", "first")) }
         .options(idempotentCallOptions)
         .call()
+    awaitSignalsInJournal(1)
     utilsClient
         .request { resolveSignal(ResolveSignalRequest(invocationId, "mysignal", "second")) }
         .options(idempotentCallOptions)
         .call()
-
-    // Signal delivery is asynchronous: wait for both notifications to be in the journal, so they
-    // come before the awakeable completion.
-    await withAlias
-        "both signals are in the journal" untilAsserted
-        {
-          assertThat(
-                  getJournal(adminURI, invocationId).rows.filter {
-                    it.entryType == "Notification: Signal"
-                  }
-              )
-              .hasSize(2)
-        }
+    // Both notifications must come before the awakeable completion.
+    awaitSignalsInJournal(2)
 
     interpreterClient
         .request { resolveAwakeable(ResolveAwakeable("awk", "awk-result")) }
