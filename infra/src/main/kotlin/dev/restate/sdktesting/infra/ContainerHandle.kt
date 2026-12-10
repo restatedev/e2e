@@ -13,6 +13,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import org.apache.logging.log4j.LogManager
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.startupcheck.IsRunningStartupCheckStrategy
@@ -34,10 +35,10 @@ internal constructor(
         container.networkAliases.joinToString(),
     )
     retryDockerClientCommand { dockerClient, containerId ->
-      dockerClient.restartContainerCmd(containerId).exec()
+      dockerClient.stopContainerCmd(containerId).exec()
     }
 
-    postStart()
+    startOnceStopped()
   }
 
   suspend fun killAndRestart() {
@@ -47,10 +48,28 @@ internal constructor(
         container.networkAliases.joinToString(),
     )
     retryDockerClientCommand { dockerClient, containerId ->
-      dockerClient.restartContainerCmd(containerId).withSignal("SIGKILL").withTimeout(0).exec()
+      dockerClient.killContainerCmd(containerId).exec()
     }
 
-    postStart()
+    startOnceStopped()
+  }
+
+  /**
+   * Starts the container again once docker reports it as stopped.
+   *
+   * We don't use `docker restart` for this: when dockerd handles the exit of the old process late,
+   * `restart` can start the new process before that exit handling ran, and the exit handling then
+   * releases the network of the restarted container. The container keeps running, but without its
+   * published ports ("Requested port (8080) is not mapped"). Docker reports the container as
+   * stopped only once the exit handling is done, so starting it after that is safe.
+   */
+  private suspend fun startOnceStopped() {
+    withTimeout(60.seconds) {
+      while (isRunning()) {
+        delay(100.milliseconds)
+      }
+    }
+    start()
   }
 
   suspend fun terminate() {
