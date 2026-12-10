@@ -11,9 +11,12 @@ package dev.restate.sdktesting.infra
 import java.util.AbstractMap
 import java.util.Optional
 import java.util.concurrent.TimeUnit
+import org.apache.logging.log4j.LogManager
 import org.rnorth.ducttape.unreliables.Unreliables
 import org.testcontainers.Testcontainers
 import org.testcontainers.containers.PortForwardingContainer
+
+private val LOG = LogManager.getLogger("dev.restate.sdktesting.infra.HostPortForwarding")
 
 /**
  * `PortForwardingContainer.exposedPorts`: Testcontainers records a port here *before* it boots sshd
@@ -52,12 +55,14 @@ private fun forgetExposedPort(port: Int) {
  * exposed, so we forget it before retrying (see [exposedPortsField]).
  */
 fun exposeHostPort(port: Int) {
-  Unreliables.retryUntilSuccess(30, TimeUnit.SECONDS) {
+  // Generous budget: on a busy CI runner, creating the sshd container alone took 20 seconds.
+  Unreliables.retryUntilSuccess(2, TimeUnit.MINUTES) {
     try {
       Testcontainers.exposeHostPorts(port)
       check(tunnelIsUp()) { "the Testcontainers sshd container is not running" }
       true
     } catch (e: Exception) {
+      LOG.warn("Failed to expose host port {} to the containers, retrying", port, e)
       forgetExposedPort(port)
       Thread.sleep(500)
       throw IllegalStateException("Error when exposing host port $port to the containers", e)
