@@ -48,7 +48,9 @@ class RestateContainer(
     private val LOG = LogManager.getLogger(RestateContainer::class.java)
     private val TOML_MAPPER = ObjectMapper(TomlFactory())
 
-    private val WAIT_STARTUP_STRATEGY =
+    // A new instance on every use: wait strategies keep their target container in a field, and
+    // Restate containers of different test classes start in parallel.
+    private fun waitStartupStrategy() =
         WaitAllStrategy()
             .withStrategy(
                 Wait.forHttp("/restate/health")
@@ -154,7 +156,7 @@ class RestateContainer(
       withCreateContainerCmdModifier { it.withHostName(hostname) }
 
       withStartupAttempts(3) // For podman
-      waitingFor(WAIT_STARTUP_STRATEGY)
+      waitingFor(waitStartupStrategy())
 
       val stateDirectoryMount = stateDirectoryMountOverride ?: config.stateDirectoryMount
       if (stateDirectoryMount != null) {
@@ -205,7 +207,7 @@ class RestateContainer(
   }
 
   fun waitStartup() {
-    WAIT_STARTUP_STRATEGY.waitUntilReady(this)
+    waitStartupStrategy().waitUntilReady(this)
   }
 
   fun dumpConfiguration() {
