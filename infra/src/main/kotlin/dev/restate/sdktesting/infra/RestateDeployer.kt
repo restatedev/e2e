@@ -401,29 +401,45 @@ private constructor(
         val randomRestateNode = runtimeContainers.random()
         val nodePort = randomRestateNode.getMappedPort(RUNTIME_NODE_PORT)
         val channel = ManagedChannelBuilder.forAddress("localhost", nodePort).usePlaintext().build()
-        try {
-          val stub =
-              ClusterCtrlSvcGrpc.newBlockingStub(channel).withDeadlineAfter(5, TimeUnit.SECONDS)
-          val numPartitions =
-              stub
-                  .getClusterConfiguration(GetClusterConfigurationRequest.getDefaultInstance())
-                  .clusterConfiguration
-                  .numPartitions
-          val aliveNodes =
-              stub
-                  .getClusterState(ClusterStateRequest.getDefaultInstance())
-                  .clusterState
-                  .nodesMap
-                  .values
-                  .filter { it.hasAlive() }
-                  .map { it.alive }
-          aliveNodes.size == numberRestateNodes &&
-              (0 until numPartitions).all { partitionId ->
-                aliveNodes.any { it.partitionsMap[partitionId]?.isActiveLeader() == true }
+        val ready =
+            try {
+              val stub =
+                  ClusterCtrlSvcGrpc.newBlockingStub(channel).withDeadlineAfter(5, TimeUnit.SECONDS)
+              val numPartitions =
+                  stub
+                      .getClusterConfiguration(GetClusterConfigurationRequest.getDefaultInstance())
+                      .clusterConfiguration
+                      .numPartitions
+              val aliveNodes =
+                  stub
+                      .getClusterState(ClusterStateRequest.getDefaultInstance())
+                      .clusterState
+                      .nodesMap
+                      .values
+                      .filter { it.hasAlive() }
+                      .map { it.alive }
+              val partitionsWithoutLeader =
+                  (0 until numPartitions).filterNot { partitionId ->
+                    aliveNodes.any { it.partitionsMap[partitionId]?.isActiveLeader() == true }
+                  }
+              if (aliveNodes.size != numberRestateNodes || partitionsWithoutLeader.isNotEmpty()) {
+                LOG.debug(
+                    "Cluster not ready yet: {}/{} nodes alive, partitions without an active leader: {}",
+                    aliveNodes.size,
+                    numberRestateNodes,
+                    partitionsWithoutLeader,
+                )
+                false
+              } else {
+                true
               }
-        } finally {
-          channel.shutdownNow()
+            } finally {
+              channel.shutdownNow()
+            }
+        if (!ready) {
+          Thread.sleep(200)
         }
+        ready
       } catch (e: StatusRuntimeException) {
         Thread.sleep(200)
         throw IllegalStateException(
