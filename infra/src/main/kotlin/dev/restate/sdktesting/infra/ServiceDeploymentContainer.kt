@@ -11,6 +11,7 @@ package dev.restate.sdktesting.infra
 import dev.restate.sdktesting.infra.RestateDeployer.Companion.RESTATE_URI_ENV
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.Network
+import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.images.PullPolicy
 import org.testcontainers.utility.DockerImageName
 
@@ -35,6 +36,12 @@ class ServiceDeploymentContainer(
     withCreateContainerCmdModifier { it.withHostName(hostname) }
 
     withStartupAttempts(3)
+
+    // Use our own instance: by default a container uses GenericContainer.DEFAULT_WAIT_STRATEGY, a
+    // single instance that keeps its target container in a field. Test classes start containers in
+    // parallel, so sharing it lets them check each other's containers. That instance is also used
+    // by the Testcontainers sshd container behind exposeHostPort, which then fails to start.
+    waitingFor(Wait.defaultWaitStrategy())
   }
 
   fun configureLogger(testReportDir: String): ServiceDeploymentContainer {
