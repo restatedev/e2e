@@ -9,6 +9,8 @@
 package dev.restate.sdktesting.infra
 
 import com.github.dockerjava.api.DockerClient
+import com.github.dockerjava.api.exception.ConflictException
+import com.github.dockerjava.api.exception.NotModifiedException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -35,7 +37,11 @@ internal constructor(
         container.networkAliases.joinToString(),
     )
     retryDockerClientCommand { dockerClient, containerId ->
-      dockerClient.stopContainerCmd(containerId).exec()
+      try {
+        dockerClient.stopContainerCmd(containerId).exec()
+      } catch (_: NotModifiedException) {
+        // Already stopped, e.g. a previous attempt stopped it but reported an error
+      }
     }
 
     startOnceStopped()
@@ -48,7 +54,11 @@ internal constructor(
         container.networkAliases.joinToString(),
     )
     retryDockerClientCommand { dockerClient, containerId ->
-      dockerClient.killContainerCmd(containerId).exec()
+      try {
+        dockerClient.killContainerCmd(containerId).exec()
+      } catch (_: ConflictException) {
+        // Not running anymore, e.g. a previous attempt killed it but reported an error
+      }
     }
 
     startOnceStopped()
