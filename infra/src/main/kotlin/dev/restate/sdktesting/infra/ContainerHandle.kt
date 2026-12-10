@@ -9,10 +9,13 @@
 package dev.restate.sdktesting.infra
 
 import com.github.dockerjava.api.DockerClient
+import com.github.dockerjava.api.exception.ConflictException
+import com.github.dockerjava.api.exception.NotModifiedException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import org.apache.logging.log4j.LogManager
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.startupcheck.IsRunningStartupCheckStrategy
@@ -34,10 +37,14 @@ internal constructor(
         container.networkAliases.joinToString(),
     )
     retryDockerClientCommand { dockerClient, containerId ->
-      dockerClient.restartContainerCmd(containerId).exec()
+      try {
+        dockerClient.stopContainerCmd(containerId).exec()
+      } catch (_: NotModifiedException) {
+        // Already stopped, e.g. a previous attempt stopped it but reported an error
+      }
     }
 
-    postStart()
+    startOnceStopped()
   }
 
   suspend fun killAndRestart() {
@@ -47,10 +54,32 @@ internal constructor(
         container.networkAliases.joinToString(),
     )
     retryDockerClientCommand { dockerClient, containerId ->
-      dockerClient.restartContainerCmd(containerId).withSignal("SIGKILL").withTimeout(0).exec()
+      try {
+        dockerClient.killContainerCmd(containerId).exec()
+      } catch (_: ConflictException) {
+        // Not running anymore, e.g. a previous attempt killed it but reported an error
+      }
     }
 
-    postStart()
+    startOnceStopped()
+  }
+
+  /**
+   * Starts the container again once docker reports it as stopped.
+   *
+   * We don't use `docker restart` for this: when dockerd handles the exit of the old process late,
+   * `restart` can start the new process before that exit handling ran, and the exit handling then
+   * releases the network of the restarted container. The container keeps running, but without its
+   * published ports ("Requested port (8080) is not mapped"). Docker reports the container as
+   * stopped only once the exit handling is done, so starting it after that is safe.
+   */
+  private suspend fun startOnceStopped() {
+    withTimeout(60.seconds) {
+      while (isRunning()) {
+        delay(100.milliseconds)
+      }
+    }
+    start()
   }
 
   suspend fun terminate() {
