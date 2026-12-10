@@ -42,8 +42,13 @@ import org.testcontainers.images.builder.Transferable
 import org.testcontainers.shaded.com.fasterxml.jackson.databind.ser.impl.SimpleBeanPropertyFilter
 import org.testcontainers.shaded.com.fasterxml.jackson.databind.ser.impl.SimpleFilterProvider
 import org.testcontainers.shaded.com.github.dockerjava.core.DockerClientConfig
+import restate.cluster.Cluster.DetailedRunMode
+import restate.cluster.Cluster.PartitionProcessorStatus
+import restate.cluster.Cluster.ReplayStatus
+import restate.cluster.Cluster.RunMode
 import restate.cluster_ctrl.ClusterCtrlSvcGrpc
 import restate.cluster_ctrl.ClusterCtrlSvcOuterClass.ClusterStateRequest
+import restate.cluster_ctrl.ClusterCtrlSvcOuterClass.GetClusterConfigurationRequest
 
 class RestateDeployer
 private constructor(
@@ -379,15 +384,16 @@ private constructor(
 
     executor.shutdown()
 
-    // Wait that all nodes have joined the metadata cluster
-    waitForMetadataClusterBeingReady()
+    // Wait that all nodes have joined the metadata cluster and all partitions have a leader
+    waitForClusterBeingReady()
   }
 
   /**
-   * Wait for the metadata cluster being ready. The metadata cluster is ready once all the restate
-   * nodes have joined the cluster.
+   * Wait for the cluster being ready: all the restate nodes have joined the cluster, and every
+   * partition has an active leader. Without the latter, the first requests of a test wait for
+   * partition leadership, which can take several seconds on a multi-node cluster.
    */
-  private fun waitForMetadataClusterBeingReady() {
+  private fun waitForClusterBeingReady() {
     val numberRestateNodes = runtimeContainers.size
 
     Unreliables.retryUntilTrue(60, TimeUnit.SECONDS) {
@@ -395,16 +401,45 @@ private constructor(
         val randomRestateNode = runtimeContainers.random()
         val nodePort = randomRestateNode.getMappedPort(RUNTIME_NODE_PORT)
         val channel = ManagedChannelBuilder.forAddress("localhost", nodePort).usePlaintext().build()
-        try {
-          val clusterState =
-              ClusterCtrlSvcGrpc.newBlockingStub(channel)
-                  .withDeadlineAfter(5, TimeUnit.SECONDS)
-                  .getClusterState(ClusterStateRequest.getDefaultInstance())
-                  .clusterState
-          clusterState.nodesMap.values.count { it.hasAlive() } == numberRestateNodes
-        } finally {
-          channel.shutdownNow()
+        val ready =
+            try {
+              val stub =
+                  ClusterCtrlSvcGrpc.newBlockingStub(channel).withDeadlineAfter(5, TimeUnit.SECONDS)
+              val numPartitions =
+                  stub
+                      .getClusterConfiguration(GetClusterConfigurationRequest.getDefaultInstance())
+                      .clusterConfiguration
+                      .numPartitions
+              val aliveNodes =
+                  stub
+                      .getClusterState(ClusterStateRequest.getDefaultInstance())
+                      .clusterState
+                      .nodesMap
+                      .values
+                      .filter { it.hasAlive() }
+                      .map { it.alive }
+              val partitionsWithoutLeader =
+                  (0 until numPartitions).filterNot { partitionId ->
+                    aliveNodes.any { it.partitionsMap[partitionId]?.isActiveLeader() == true }
+                  }
+              if (aliveNodes.size != numberRestateNodes || partitionsWithoutLeader.isNotEmpty()) {
+                LOG.debug(
+                    "Cluster not ready yet: {}/{} nodes alive, partitions without an active leader: {}",
+                    aliveNodes.size,
+                    numberRestateNodes,
+                    partitionsWithoutLeader,
+                )
+                false
+              } else {
+                true
+              }
+            } finally {
+              channel.shutdownNow()
+            }
+        if (!ready) {
+          Thread.sleep(200)
         }
+        ready
       } catch (e: StatusRuntimeException) {
         Thread.sleep(200)
         throw IllegalStateException(
@@ -451,6 +486,13 @@ private constructor(
         response.services.map { it.name },
     )
   }
+
+  private fun PartitionProcessorStatus.isActiveLeader() =
+      effectiveMode == RunMode.LEADER &&
+          replayStatus == ReplayStatus.ACTIVE &&
+          // Only reported since Restate 1.7.3
+          (detailedEffectiveMode == DetailedRunMode.DetailedRunMode_LEADER ||
+              detailedEffectiveMode == DetailedRunMode.DetailedRunMode_UNKNOWN)
 
   private fun writeEnvironmentReport(testReportDir: String) {
     val outFile = File(testReportDir, "deployer_environment.json")
