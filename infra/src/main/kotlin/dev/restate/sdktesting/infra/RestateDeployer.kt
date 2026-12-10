@@ -29,6 +29,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.*
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
@@ -54,7 +55,7 @@ class RestateDeployer
 private constructor(
     private val testReportDir: String,
     private val config: RestateDeployerConfig,
-    localEndpoint: Endpoint?,
+    private val localEndpoint: Endpoint?,
     private val serviceSpecs: List<ServiceSpec>,
     private val additionalContainers: Map<String, GenericContainer<*>>,
     runtimeContainerEnvs: Map<String, String>,
@@ -70,6 +71,38 @@ private constructor(
     private val LOG = LogManager.getLogger(RestateDeployer::class.java)
 
     private val apiClient = ApiClient()
+
+    // Restate identifies a deployment by its URI, and registering an already registered URI without
+    // force leaves the existing deployment unchanged. Deployers sharing the Restate state directory
+    // (e.g. the compatibility tests) must therefore never register the same local endpoint URI
+    // twice, which happens if the OS hands out the same port again.
+    private val usedLocalEndpointPorts = ConcurrentHashMap.newKeySet<Int>()
+
+    private fun startLocalEndpointServer(endpoint: Endpoint): HttpServer {
+      // Keep the servers on already used ports open until we get a new port, so the OS can't hand
+      // out the same port again.
+      val discarded = mutableListOf<HttpServer>()
+      try {
+        var server = listen(endpoint)
+        while (!usedLocalEndpointPorts.add(server.actualPort())) {
+          LOG.debug(
+              "Local endpoint port {} was used before, picking another one",
+              server.actualPort(),
+          )
+          discarded += server
+          server = listen(endpoint)
+        }
+        return server
+      } finally {
+        discarded.forEach { it.close().toCompletionStage().toCompletableFuture().join() }
+      }
+    }
+
+    private fun listen(endpoint: Endpoint): HttpServer {
+      val server = RestateHttpServer.fromEndpoint(endpoint)
+      server.listen(0).toCompletionStage().toCompletableFuture().join()
+      return server
+    }
 
     fun builder(): Builder {
       return Builder()
@@ -252,9 +285,7 @@ private constructor(
               additionalContainers.map { it.key to ContainerHandle(it.value) })
           .associate { it }
 
-  private val localEndpointServer: HttpServer? = localEndpoint?.let {
-    RestateHttpServer.fromEndpoint(it)
-  }
+  private var localEndpointServer: HttpServer? = null
 
   init {
     // Configure additional containers to be deployed within the same network where we deploy
@@ -281,10 +312,11 @@ private constructor(
 
     // Gotta start the local endpoint server, this needs to be available before the runtime
     // container starts up
-    val localEndpointPort = localEndpointServer?.let {
-      it.listen(0).toCompletionStage().toCompletableFuture().join()
+    val localEndpointPort = localEndpoint?.let {
+      val server = startLocalEndpointServer(it)
+      localEndpointServer = server
 
-      val port = it.actualPort()
+      val port = server.actualPort()
       LOG.debug("Started local endpoint on port {}", port)
       exposeHostPort(port)
 
